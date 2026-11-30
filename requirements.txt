@@ -1,0 +1,8 @@
+streamlit
+openpyxl
+pymupdf
+pydantic
+ollama
+rapidocr-onnxruntime
+pillow
+httpx
