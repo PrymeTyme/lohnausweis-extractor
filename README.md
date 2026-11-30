@@ -41,6 +41,6 @@ for field, cell in CELL_MAP.items():
         ws[cell].value = _to_excel_value(payload[field])
 
 wb.save(out)
+```
 
 Wichtig bei Formeln in der Vorlage: openpyxl lässt bestehende Formeln in allen nicht beschriebenen Zellen automatisch intakt. Trage in CELL_MAP daher nur reine Eingabezellen ein – niemals Zellen, in denen bereits eine Excel-Formel (z. B. Brutto- oder Nettosumme) steht, da diese sonst überschrieben wird.
-```
