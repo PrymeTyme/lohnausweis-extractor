@@ -1,8 +1,7 @@
 streamlit
-openpyxl
 pymupdf
-pydantic
-ollama
-rapidocr-onnxruntime
+numpy
 pillow
-httpx
+rapidocr_onnxruntime
+pydantic
+openpyxl

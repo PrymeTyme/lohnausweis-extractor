@@ -1,18 +1,17 @@
 from __future__ import annotations
 
-import os
 import tempfile
 from pathlib import Path
 
 import streamlit as st
 
+from core.block_extractor import extract_blocks_from_pdf, extract_lohnausweis_from_blocks
 from core.excel_mapper import write_lohnausweis_to_excel
-from core.extractor import extract_lohnausweis_from_text
 from core.pdf_processor import extract_text_from_pdf
 from core.schema import LohnausweisDaten
 
 st.set_page_config(
-    page_title="Schweizer Lohnausweis → Excel",
+    page_title="Schweizer Lohnausweis → Excel (OCR)",
     page_icon="🇨🇭",
     layout="wide",
 )
@@ -24,58 +23,18 @@ def _cached_extract_text(pdf_bytes: bytes, dpi: int) -> tuple[str, list]:
 
 
 @st.cache_data(show_spinner=False, persist="disk")
-def _cached_extract_daten(
-    ocr_text: str,
-    provider: str,
-    model: str,
-    base_url: str,
-    _api_key: str,
-) -> dict:
-    daten = extract_lohnausweis_from_text(
-        ocr_text=ocr_text,
-        provider=provider,  # type: ignore[arg-type]
-        model=model,
-        api_key=_api_key,
-        base_url=base_url,
-    )
-    return daten.model_dump()
+def _cached_extract_blocks(pdf_bytes: bytes, dpi: int) -> list:
+    return extract_blocks_from_pdf(pdf_bytes, dpi=dpi)
 
 
 def render() -> None:
     st.title("🇨🇭 Schweizer Lohnausweis → Excel")
     st.caption(
-        "Scan-OCR (RapidOCR) + LLM (lokal via Ollama oder Online-API) + Plausibilitätscheck + Excel-Export"
+        "Lokale OCR (RapidOCR) + Block-/Regel-Extraktion + Plausibilitätscheck + Excel-Export (ohne KI/API)"
     )
 
     with st.sidebar:
         st.header("Einstellungen")
-        provider_label = st.radio(
-            "LLM-Quelle",
-            options=["Lokal (Ollama)", "Online-API (OpenAI-kompatibel)"],
-            index=0,
-        )
-
-        if provider_label.startswith("Lokal"):
-            provider = "ollama"
-            model_name = st.text_input("Ollama-Modell", value="llama3.1:latest")
-            base_url = "https://api.openai.com/v1"
-            api_key = ""
-        else:
-            provider = "api"
-            base_url = st.text_input(
-                "API Base-URL",
-                value=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
-            )
-            model_name = st.text_input(
-                "API-Modell",
-                value=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-            )
-            api_key = st.text_input(
-                "API-Key",
-                value=os.getenv("OPENAI_API_KEY", ""),
-                type="password",
-            )
-
         dpi_value = st.select_slider("Scan-Auflösung (DPI)", options=[200, 250, 300], value=300)
 
     uploaded_pdf = st.file_uploader(
@@ -84,27 +43,19 @@ def render() -> None:
     )
 
     if uploaded_pdf is not None:
-        if provider == "api" and not api_key.strip():
-            st.warning("Bitte gib in der Sidebar zuerst einen API-Key für den Online-API-Modus ein.")
-            return
-
         pdf_bytes = uploaded_pdf.getvalue()
-        run_key = f"{uploaded_pdf.name}|{provider}|{model_name}|{base_url}|{dpi_value}"
+        run_key = f"{uploaded_pdf.name}|{dpi_value}"
 
         if st.session_state.get("last_run_key") != run_key:
-            with st.spinner("PDF wird per OCR & LLM ausgewertet..."):
+            with st.spinner("PDF wird lokal per OCR ausgewertet..."):
                 ocr_text, page_images = _cached_extract_text(pdf_bytes, dpi=dpi_value)
-                daten_dict = _cached_extract_daten(
-                    ocr_text=ocr_text,
-                    provider=provider,
-                    model=model_name,
-                    base_url=base_url,
-                    _api_key=api_key,
-                )
+                pages_blocks = _cached_extract_blocks(pdf_bytes, dpi=dpi_value)
+                daten = extract_lohnausweis_from_blocks(pages_blocks[0])
+
                 st.session_state["last_run_key"] = run_key
                 st.session_state["ocr_text"] = ocr_text
                 st.session_state["page_images"] = page_images
-                st.session_state["daten"] = LohnausweisDaten.model_validate(daten_dict)
+                st.session_state["daten"] = daten
 
         daten: LohnausweisDaten = st.session_state["daten"]
         page_images = st.session_state["page_images"]
